@@ -1,0 +1,152 @@
+---
+- name: Create Docker networks
+  community.docker.docker_network:
+    name: "{{ item }}"
+    driver_options:
+      com.docker.network.bridge.name: "{{ item }}"
+    state: present
+  loop:
+    - web_net
+    - app_net
+  tags:
+    - preparing
+    - docker
+
+- name: Create service directory
+  ansible.builtin.file:
+    path: "{{ service_dir }}"
+    state: directory
+    mode: "0755"
+  tags:
+    - preparing
+
+- name: Template Docker Compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ service_dir }}/docker-compose.yml"
+    mode: "0644"
+  notify: Restart LiteLLM
+  tags:
+    - preparing
+
+- name: Template environment file
+  ansible.builtin.template:
+    src: .env.j2
+    dest: "{{ service_dir }}/.env"
+    mode: "0600"
+  no_log: true
+  diff: false
+  notify: Restart LiteLLM
+  tags:
+    - preparing
+
+- name: Initialize LiteLLM configuration without disabling existing login
+  ansible.builtin.copy:
+    dest: "{{ service_dir }}/config.yaml"
+    content: |
+      general_settings:
+        disable_env_credential_login: false
+    mode: "0644"
+    force: false
+  tags:
+    - preparing
+
+- name: Pull Docker images
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ service_dir }}"
+  no_log: true
+  when: not ansible_check_mode
+  tags:
+    - pull
+
+- name: Deploy Docker Compose stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ service_dir }}"
+  no_log: true
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Apply pending LiteLLM restarts before health checks
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - deploy
+
+- name: Wait for LiteLLM to be available
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/health/liveliness"
+    method: GET
+    status_code: 200
+    timeout: 10
+  register: litellm_health
+  until: litellm_health.status == 200
+  retries: 30
+  delay: 10
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Verify authenticated LiteLLM API
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/v1/models"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ litellm_master_key }}"
+    unredirected_headers:
+      - Authorization
+    status_code: 200
+    timeout: 10
+  register: litellm_api
+  until: litellm_api.status == 200
+  retries: 12
+  delay: 5
+  no_log: true
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Bootstrap dedicated LiteLLM administrator
+  ansible.builtin.import_tasks: admin.yml
+  when:
+    - not ansible_check_mode
+    - litellm_disable_env_credential_login | bool
+  tags:
+    - deploy
+
+- name: Template final LiteLLM configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ service_dir }}/config.yaml"
+    mode: "0644"
+  notify: Restart LiteLLM
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Apply pending authentication configuration
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - deploy
+
+- name: Verify that environment-credential login is disabled
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/health/deployment_warnings"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ litellm_master_key }}"
+    unredirected_headers:
+      - Authorization
+    status_code: 200
+    timeout: 10
+  register: litellm_final_warnings
+  until: >-
+    litellm_final_warnings.status == 200 and
+    'env_credential_login' not in (litellm_final_warnings.json.warnings | map(attribute='id') | list)
+  retries: 30
+  delay: 10
+  no_log: true
+  when:
+    - not ansible_check_mode
+    - litellm_disable_env_credential_login | bool
+  tags:
+    - deploy

@@ -1,0 +1,6 @@
+---
+- name: Setup LiteLLM Service | Installation
+  ansible.builtin.import_tasks: installation.yml
+  tags:
+    - install_litellm
+    - setup_litellm

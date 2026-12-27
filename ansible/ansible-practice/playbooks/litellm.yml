@@ -1,0 +1,7 @@
+---
+- name: Install and configure LiteLLM service
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - litellm_setup

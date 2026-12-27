@@ -1,0 +1,129 @@
+---
+- name: Read current LiteLLM deployment warnings
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/health/deployment_warnings"
+    headers:
+      Authorization: "Bearer {{ litellm_master_key }}"
+    unredirected_headers:
+      - Authorization
+    status_code: 200
+  register: litellm_initial_warnings
+  no_log: true
+
+- name: Check dedicated administrator account
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/user/info?user_id={{ litellm_admin_user_id | urlencode }}"
+    headers:
+      Authorization: "Bearer {{ litellm_master_key }}"
+    unredirected_headers:
+      - Authorization
+    status_code: [200, 404]
+  register: litellm_admin_lookup
+  no_log: true
+
+- name: Create dedicated administrator account
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/user/new"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ litellm_master_key }}"
+    unredirected_headers:
+      - Authorization
+    body_format: json
+    body:
+      user_id: "{{ litellm_admin_user_id }}"
+      user_email: "{{ litellm_admin_email }}"
+      user_role: proxy_admin
+      auto_create_key: false
+      send_invite_email: false
+    status_code: 200
+    timeout: 30
+  changed_when: true
+  no_log: true
+  when: litellm_admin_lookup.status == 404
+
+- name: Verify dedicated administrator identity and role
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/user/info?user_id={{ litellm_admin_user_id | urlencode }}"
+    headers:
+      Authorization: "Bearer {{ litellm_master_key }}"
+    unredirected_headers:
+      - Authorization
+    status_code: 200
+  register: litellm_admin_info
+  failed_when: >-
+    litellm_admin_info.status != 200 or
+    litellm_admin_info.json.user_info.user_role != 'proxy_admin' or
+    litellm_admin_info.json.user_info.user_email != litellm_admin_email
+  no_log: true
+
+# LiteLLM v1.115.1 rejects passwords in /user/new. Set the password using
+# the admin-only /user/update API, only for the account created above.
+- name: Set dedicated administrator initial password
+  ansible.builtin.uri:
+    url: "{{ litellm_url }}/user/update"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ litellm_master_key }}"
+    unredirected_headers:
+      - Authorization
+    body_format: json
+    body:
+      user_id: "{{ litellm_admin_user_id }}"
+      password: "{{ litellm_admin_initial_password }}"
+    status_code: 200
+    timeout: 30
+  changed_when: true
+  no_log: true
+  when: litellm_admin_lookup.status == 404
+
+# An existing administrator can change their password after bootstrap. Never
+# reset it on subsequent runs. Require proof of login only before switching
+# off environment login, or when recovering a missing bootstrap account.
+- name: Verify dedicated administrator can log in before hardening
+  when: >-
+    litellm_admin_lookup.status == 404 or
+    'env_credential_login' in (litellm_initial_warnings.json.warnings | map(attribute='id') | list)
+  block:
+    - name: Sign in with dedicated administrator password
+      ansible.builtin.uri:
+        url: "{{ litellm_url }}/v2/login"
+        method: POST
+        body_format: json
+        body:
+          username: "{{ litellm_admin_email }}"
+          password: "{{ litellm_admin_initial_password }}"
+        status_code: 200
+        follow_redirects: none
+        timeout: 30
+      register: litellm_admin_login
+      no_log: true
+
+    - name: Verify returned UI session belongs to the dedicated administrator
+      ansible.builtin.assert:
+        that:
+          - litellm_admin_claims.user_id == litellm_admin_user_id
+          - litellm_admin_claims.user_role == 'proxy_admin'
+          - litellm_admin_claims.login_method == 'username_password'
+          - litellm_admin_claims.key != litellm_master_key
+        quiet: true
+      vars:
+        litellm_admin_claims: "{{ (litellm_admin_login.json.token.split('.')[1] ~ '===') | b64decode(urlsafe=true) | from_json }}"
+      no_log: true
+
+    - name: Revoke only the temporary verification session
+      ansible.builtin.uri:
+        url: "{{ litellm_url }}/key/delete"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ litellm_master_key }}"
+        unredirected_headers:
+          - Authorization
+        body_format: json
+        body:
+          keys:
+            - "{{ litellm_admin_claims.key }}"
+        status_code: 200
+      vars:
+        litellm_admin_claims: "{{ (litellm_admin_login.json.token.split('.')[1] ~ '===') | b64decode(urlsafe=true) | from_json }}"
+      no_log: true

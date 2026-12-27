@@ -1,0 +1,39 @@
+---
+# LiteLLM upstream image version
+litellm_image_tag: "v1.115.1"
+
+# PostgreSQL image version (major 16, as used by the upstream quickstart)
+litellm_postgres_image_tag: "16.14"
+
+# Container restart policy
+restart_policy: "always"
+
+# Service directory on the remote host
+service_dir: "{{ project_dir }}/litellm"
+
+# Public domain for Traefik
+litellm_domain: "litellm.{{ main_domain }}"
+
+# Public base URL
+litellm_url: "https://{{ litellm_domain }}"
+
+# Internal HTTP port of the proxy
+litellm_port: 4000
+
+# PostgreSQL database name
+litellm_db_name: "litellm"
+
+# PostgreSQL database user
+litellm_db_user: "litellm"
+
+# Internal PostgreSQL port
+litellm_db_port: 5432
+
+# Dedicated database-backed UI administrator ID
+litellm_admin_user_id: "litellm-ui-admin"
+
+# Dedicated administrator login email (no invitation email is sent)
+litellm_admin_email: "litellm-admin@{{ main_domain }}"
+
+# Disable login using the master key or UI_USERNAME/UI_PASSWORD after bootstrap
+litellm_disable_env_credential_login: true

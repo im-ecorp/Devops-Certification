@@ -1,0 +1,80 @@
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:${image_tag}
+    container_name: litellm
+    hostname: litellm
+    restart: ${restart_policy}
+    command: ["--port", "${litellm_port}", "--config", "/app/config.yaml"]
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      STORE_MODEL_IN_DB: ${STORE_MODEL_IN_DB}
+      PROXY_BASE_URL: ${PROXY_BASE_URL}
+      LITELLM_MIGRATION_DIR: /tmp/litellm-migrations
+    depends_on:
+      litellm-db:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+      - /app/.cache:rw,noexec,nosuid,nodev,size=128m,mode=1777
+      - /var/lib/litellm:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    networks:
+      - web_net
+      - app_net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${litellm_port}/health/liveliness')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=web_net"
+      - "traefik.http.routers.http-litellm.rule=Host(`${litellm_domain}`)"
+      - "traefik.http.routers.http-litellm.entrypoints=web"
+      - "traefik.http.routers.litellm.rule=Host(`${litellm_domain}`)"
+      - "traefik.http.routers.litellm.entrypoints=web-secure"
+      - "traefik.http.routers.litellm.tls=true"
+      - "traefik.http.routers.litellm.tls.certresolver=myproduction"
+      - "traefik.http.routers.litellm.service=litellm"
+      - "traefik.http.services.litellm.loadBalancer.server.port=${litellm_port}"
+
+  litellm-db:
+    image: postgres:${postgres_image_tag}
+    container_name: litellm-db
+    hostname: litellm-db
+    restart: ${restart_policy}
+    command: ["postgres", "-p", "${POSTGRES_PORT}"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}", "-p", "${POSTGRES_PORT}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+networks:
+  web_net:
+    name: web_net
+    external: true
+  app_net:
+    name: app_net
+    external: true
+
+volumes:
+  postgres_data:
+    name: litellm_postgres_data
