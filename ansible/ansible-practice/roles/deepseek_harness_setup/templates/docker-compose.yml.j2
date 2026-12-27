@@ -8,18 +8,26 @@ services:
     container_name: deepseek-harness
     hostname: deepseek-harness
     restart: ${restart_policy}
-    user: "1000:1000"
+    # Root and DAC overrides are required for root-owned host paths.
+    user: "0:0"
     entrypoint: ["/bin/sh", "/usr/local/bin/deepseek-harness-entrypoint"]
-    working_dir: /workspace
+    working_dir: /host
     environment:
       HOME: /home/node
       DSH_HOME: /home/node/.dsh
       DSH_VERSION: ${deepseek_dsh_version}
+      DSH_HOST_HOME: ${deepseek_host_home}
+      DSH_HOST_NODE: ${deepseek_host_node}
+      DSH_PERMISSION_MODE: ${deepseek_permission_mode}
+      NARB_DISABLE_NATIVE_CACHE: ${deepseek_disable_native_cache}
       DSH_DOMAIN: ${deepseek_domain}
+      DSH_PUBLIC_URL: ${deepseek_url}
       DSH_PORT: ${deepseek_port}
     volumes:
       - ./home:/home/node
       - ./workspace:/workspace
+      # Entrypoint chroots into this mount; dsh sees literal server paths.
+      - /:/host:rw,rslave
       - ./entrypoint.sh:/usr/local/bin/deepseek-harness-entrypoint:ro
     networks:
       - web_net
@@ -30,6 +38,10 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - DAC_READ_SEARCH
+      - SYS_CHROOT
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:${deepseek_port}/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

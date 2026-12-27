@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs dsh into the home volume (the node image ships without it), then
-# serves it. dsh binds loopback only, so a small forwarder exposes it to Traefik.
+# enters the server filesystem root. The forwarder stays in the container.
 set -eu
 
 runtime="$HOME/.dsh-runtime"
@@ -21,7 +21,14 @@ net.createServer((c) => {
 }).listen(Number(process.env.DSH_PORT), '0.0.0.0');
 " &
 
-exec node --expose-internals "$bin" web \
+# chroot changes path identity, not just the default directory. Keep the same data.
+exec chroot /host /usr/bin/env \
+  HOME="$DSH_HOST_HOME" \
+  DSH_HOME="$DSH_HOST_HOME/.dsh" \
+  PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  "$DSH_HOST_NODE" --expose-internals \
+  "$DSH_HOST_HOME/.dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js" web \
   --no-open \
   --port 3080 \
+  --public-url "$DSH_PUBLIC_URL/" \
   --trusted-host "$DSH_DOMAIN"

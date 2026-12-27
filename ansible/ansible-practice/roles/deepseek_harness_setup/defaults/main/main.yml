@@ -5,8 +5,17 @@
 # the entrypoint installs it into the home volume (full tag ships git, ssh, curl)
 deepseek_image_tag: "24-bookworm"
 
-# Package version of @deepseek-ai/dsh
-deepseek_dsh_version: "latest"
+# Exact version from npm's latest channel (not the separate alpha channel)
+deepseek_dsh_version: "0.2.1-rc.5"
+
+# Host Node executable used after entering the server filesystem root
+deepseek_host_node: "/usr/bin/node"
+
+# Unrestricted filesystem access, independent of the selected workspace
+deepseek_permission_mode: "danger-full-access"
+
+# Avoid loading native addons from the noexec /tmp cache
+deepseek_disable_native_cache: "1"
 
 # Container restart policy (always, on-failure, unless-stopped)
 restart_policy: "unless-stopped"

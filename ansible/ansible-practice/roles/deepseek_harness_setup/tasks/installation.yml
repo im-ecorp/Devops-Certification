@@ -21,7 +21,7 @@
   tags:
     - preparing
 
-# Owned by the image's node user (1000), which runs the container
+# Preserve existing data ownership for rollback to the isolated node user.
 - name: Create persistent data directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -32,6 +32,27 @@
   loop:
     - "{{ service_dir }}/home"
     - "{{ service_dir }}/workspace"
+  tags:
+    - preparing
+
+- name: Check host Node runtime
+  ansible.builtin.command:
+    argv:
+      - "{{ deepseek_host_node }}"
+      - -e
+      - "if (Number(process.versions.node.split('.')[0]) < 22) process.exit(1)"
+  changed_when: false
+  check_mode: false
+  tags:
+    - preparing
+
+# Old chat workspaces use /home/node; keep those paths pointing to the same data.
+- name: Preserve existing chat home paths on the host
+  ansible.builtin.file:
+    src: "{{ service_dir }}/home"
+    dest: /home/node
+    state: link
+    force: false
   tags:
     - preparing
 
@@ -77,7 +98,30 @@
   tags:
     - deploy
 
-# Traefik basic auth guards the UI, so 401 means the route is up
+# Restart handlers must complete before synchronizing the process-scoped token.
+- name: Apply pending DeepSeek Harness restarts
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - deploy
+
+- name: Wait for DeepSeek Harness container to be healthy
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - --format
+      - '{% raw %}{{ .State.Health.Status }}{% endraw %}'
+      - deepseek-harness
+  register: deepseek_container_health
+  until: deepseek_container_health.stdout == 'healthy'
+  retries: 30
+  delay: 10
+  changed_when: false
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+# Traefik basic auth guards the UI, but its 401 alone is not application readiness.
 - name: Wait for DeepSeek Harness to be available
   ansible.builtin.uri:
     url: "{{ deepseek_url }}/"
