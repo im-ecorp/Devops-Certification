@@ -1,0 +1,76 @@
+# Matrix Synapse homeserver configuration
+# Managed by Ansible (matrix_setup role)
+
+server_name: "{{ matrix_server_name }}"
+public_baseurl: "{{ matrix_main_url }}/"
+serve_server_wellknown: {{ matrix_serve_server_wellknown | bool | lower }}
+
+pid_file: /data/homeserver.pid
+signing_key_path: "/data/{{ matrix_server_name }}.signing.key"
+log_config: "/data/log.config"
+media_store_path: /data/media_store
+
+listeners:
+  - port: {{ matrix_synapse_port }}
+    tls: false
+    type: http
+    x_forwarded: true
+    bind_addresses: ['0.0.0.0']
+    resources:
+      - names: [client{% if matrix_federation_enabled | bool %}, federation{% endif %}]
+        compress: false
+
+database:
+  name: psycopg2
+  txn_limit: 10000
+  args:
+    user: "{{ matrix_db_user }}"
+    password: "{{ matrix_db_password }}"
+    database: "{{ matrix_db_name }}"
+    host: db
+    port: 5432
+    cp_min: 5
+    cp_max: 10
+
+max_upload_size: "{{ matrix_max_upload_size }}"
+{% if matrix_local_media_lifetime | length > 0 or matrix_remote_media_lifetime | length > 0 %}
+media_retention:
+{% if matrix_local_media_lifetime | length > 0 %}
+  local_media_lifetime: "{{ matrix_local_media_lifetime }}"
+{% endif %}
+{% if matrix_remote_media_lifetime | length > 0 %}
+  remote_media_lifetime: "{{ matrix_remote_media_lifetime }}"
+{% endif %}
+{% endif %}
+enable_registration: {{ matrix_enable_registration | bool | lower }}
+enable_registration_without_verification: {{ matrix_enable_registration_without_verification | bool | lower }}
+registration_shared_secret: "{{ matrix_registration_shared_secret }}"
+macaroon_secret_key: "{{ matrix_macaroon_secret_key }}"
+form_secret: "{{ matrix_form_secret }}"
+
+report_stats: {{ matrix_report_stats | bool | lower }}
+trusted_key_servers:
+  - server_name: "matrix.org"
+suppress_key_server_warning: {{ matrix_suppress_key_server_warning | bool | lower }}
+{% if not (matrix_federation_enabled | bool) %}
+federation_domain_whitelist: []
+{% endif %}
+{% if matrix_telegram_enabled | bool %}
+
+app_service_config_files:
+  - /data/telegram-registration.yaml
+{% if matrix_telegram_double_puppet_enabled | bool %}
+  - /data/doublepuppet-registration.yaml
+{% endif %}
+{% if matrix_telegram_msc3202 | bool or matrix_telegram_ephemeral_events | bool %}
+
+experimental_features:
+{% if matrix_telegram_msc3202 | bool %}
+  msc3202_device_masquerading: true
+  msc3202_transaction_extensions: true
+{% endif %}
+{% if matrix_telegram_ephemeral_events | bool %}
+  msc2409_to_device_messages_enabled: true
+{% endif %}
+{% endif %}
+{% endif %}

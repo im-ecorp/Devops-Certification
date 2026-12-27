@@ -1,0 +1,342 @@
+---
+
+- name: Validate Matrix configuration
+  ansible.builtin.assert:
+    that:
+      - matrix_main_url == 'https://' ~ matrix_main_domain
+      - matrix_synapse_port | int > 0
+      - matrix_synapse_port | int < 65536
+      - matrix_db_password | default('') | length > 0
+      - matrix_registration_shared_secret | default('') | length > 0
+      - matrix_macaroon_secret_key | default('') | length > 0
+      - matrix_form_secret | default('') | length > 0
+      - not matrix_telegram_enabled | bool or (matrix_telegram_db_password | default('') | length > 0)
+      - not matrix_telegram_enabled | bool or (matrix_telegram_as_token | default('') | length > 0)
+      - not matrix_telegram_enabled | bool or (matrix_telegram_hs_token | default('') | length > 0)
+      - not matrix_telegram_enabled | bool or (matrix_telegram_pickle_key | default('') | length > 0)
+      - not matrix_telegram_enabled | bool or (matrix_telegram_api_id | default('') | string | int > 0)
+      - not matrix_telegram_enabled | bool or (matrix_telegram_api_hash | default('') | length > 0)
+      - not (matrix_telegram_enabled | bool and matrix_telegram_double_puppet_enabled | bool) or (matrix_telegram_double_puppet_as_token | default('') | length > 0)
+      - not (matrix_telegram_enabled | bool and matrix_telegram_double_puppet_enabled | bool) or (matrix_telegram_double_puppet_hs_token | default('') | length > 0)
+      - not matrix_admin_create | bool or (matrix_admin_username | default('') is match('^[A-Za-z0-9._=/-]+$'))
+      - not matrix_admin_create | bool or (matrix_admin_password | default('') | length > 0)
+    fail_msg: >-
+      Set all required Matrix secrets and Telegram API credentials
+      (matrix_telegram_api_id, matrix_telegram_api_hash from https://my.telegram.org/apps)
+      in roles/matrix_setup/defaults/main/vault.yml before deploying.
+    quiet: true
+  no_log: true
+  tags:
+    - preparing
+
+- name: Create Docker networks
+  community.docker.docker_network:
+    name: "{{ item }}"
+    driver_options:
+      com.docker.network.bridge.name: "{{ item }}"
+    state: present
+  loop:
+    - web_net
+    - app_net
+  tags:
+    - preparing
+    - docker
+
+- name: Create service directory
+  ansible.builtin.file:
+    path: "{{ service_dir }}"
+    state: directory
+    mode: "0755"
+  tags:
+    - preparing
+
+- name: Create service configuration subdirectories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+    owner: "{{ item.owner | default(omit) }}"
+    group: "{{ item.group | default(omit) }}"
+  loop:
+    - { path: "{{ service_dir }}/synapse", mode: "0755", owner: "991", group: "991", enabled: true }
+    - { path: "{{ service_dir }}/postgres-init", mode: "0755", enabled: "{{ matrix_telegram_enabled | bool }}" }
+    - { path: "{{ service_dir }}/telegram", mode: "0755", enabled: "{{ matrix_telegram_enabled | bool }}" }
+    - { path: "{{ service_dir }}/element", mode: "0755", enabled: "{{ matrix_element_enabled | bool }}" }
+  when: item.enabled | bool
+  tags:
+    - preparing
+
+- name: Template Synapse homeserver configuration
+  ansible.builtin.template:
+    src: homeserver.yaml.j2
+    dest: "{{ service_dir }}/synapse/homeserver.yaml"
+    mode: "0640"
+    owner: "991"
+    group: "991"
+  no_log: true
+  diff: false
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template Synapse logging configuration
+  ansible.builtin.template:
+    src: log.config.j2
+    dest: "{{ service_dir }}/synapse/log.config"
+    mode: "0644"
+    owner: "991"
+    group: "991"
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template PostgreSQL Telegram bridge init script
+  ansible.builtin.template:
+    src: 01-init-telegram.sh.j2
+    dest: "{{ service_dir }}/postgres-init/01-init-telegram.sh"
+    mode: "0755"
+  when: matrix_telegram_enabled | bool
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template mautrix-telegram configuration
+  ansible.builtin.template:
+    src: telegram-config.yaml.j2
+    dest: "{{ service_dir }}/telegram/config.yaml"
+    mode: "0644"
+  when: matrix_telegram_enabled | bool
+  no_log: true
+  diff: false
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template mautrix-telegram appservice registration
+  ansible.builtin.template:
+    src: telegram-registration.yaml.j2
+    dest: "{{ service_dir }}/telegram/registration.yaml"
+    mode: "0644"
+  when: matrix_telegram_enabled | bool
+  no_log: true
+  diff: false
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template double-puppeting appservice registration
+  ansible.builtin.template:
+    src: doublepuppet-registration.yaml.j2
+    dest: "{{ service_dir }}/telegram/doublepuppet-registration.yaml"
+    mode: "0644"
+  when: matrix_telegram_enabled | bool and matrix_telegram_double_puppet_enabled | bool
+  no_log: true
+  diff: false
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template Element Web configuration
+  ansible.builtin.template:
+    src: element-config.json.j2
+    dest: "{{ service_dir }}/element/config.json"
+    mode: "0644"
+  when: matrix_element_enabled | bool
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template Docker Compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ service_dir }}/docker-compose.yml"
+    mode: "0644"
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Template environment file
+  ansible.builtin.template:
+    src: .env.j2
+    dest: "{{ service_dir }}/.env"
+    mode: "0600"
+  no_log: true
+  diff: false
+  notify: Restart Matrix
+  tags:
+    - preparing
+
+- name: Pull Docker images
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ service_dir }}"
+  register: compose_pull
+  when: not ansible_check_mode
+  tags:
+    - pull
+
+- name: Check Synapse signing key
+  ansible.builtin.stat:
+    path: "{{ service_dir }}/synapse/{{ matrix_server_name }}.signing.key"
+  register: matrix_signing_key
+  tags:
+    - deploy
+
+- name: Generate Synapse signing key when missing
+  when: not matrix_signing_key.stat.exists and not ansible_check_mode
+  tags:
+    - deploy
+  block:
+    - name: Create temporary Synapse key generation directory
+      ansible.builtin.file:
+        path: "{{ service_dir }}/.synapse-init"
+        state: directory
+        mode: "0755"
+
+    - name: Run Synapse config/key generator
+      community.docker.docker_container:
+        name: matrix-synapse-keygen
+        image: "matrixdotorg/synapse:{{ matrix_synapse_image_tag }}"
+        command: ["generate"]
+        auto_remove: true
+        detach: false
+        env:
+          SYNAPSE_SERVER_NAME: "{{ matrix_server_name }}"
+          SYNAPSE_REPORT_STATS: "no"
+        volumes:
+          - "{{ service_dir }}/.synapse-init:/data"
+
+    - name: Install generated Synapse signing key
+      ansible.builtin.copy:
+        src: "{{ service_dir }}/.synapse-init/{{ matrix_server_name }}.signing.key"
+        dest: "{{ service_dir }}/synapse/{{ matrix_server_name }}.signing.key"
+        remote_src: true
+        mode: "0600"
+        owner: "991"
+        group: "991"
+
+    - name: Remove temporary Synapse key generation directory
+      ansible.builtin.file:
+        path: "{{ service_dir }}/.synapse-init"
+        state: absent
+
+- name: Ensure Synapse media volume is owned by Synapse user
+  when: not ansible_check_mode
+  tags:
+    - deploy
+  block:
+    - name: Create Synapse media volume
+      community.docker.docker_volume:
+        name: matrix_synapse_media
+        labels:
+          com.docker.compose.project: "{{ service_dir | basename }}"
+          com.docker.compose.volume: synapse_media
+        state: present
+      register: matrix_media_volume
+
+    - name: Set ownership on Synapse media volume
+      ansible.builtin.file:
+        path: "{{ matrix_media_volume.volume.Mountpoint }}"
+        state: directory
+        owner: "991"
+        group: "991"
+        mode: "0755"
+
+- name: Deploy Docker Compose stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ service_dir }}"
+    remove_orphans: true
+  register: compose_deploy
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Ensure mautrix-telegram PostgreSQL role and database exist
+  community.docker.docker_container_exec:
+    container: matrix-db
+    argv:
+      - /docker-entrypoint-initdb.d/01-init-telegram.sh
+  when: matrix_telegram_enabled | bool and not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Apply pending Matrix restart
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - deploy
+
+- name: Wait for Synapse container to be healthy
+  community.docker.docker_container_info:
+    name: matrix-synapse
+  register: matrix_synapse_container
+  until: >-
+    ((matrix_synapse_container.container | default({})).get('State', {}).get('Health', {}).get('Status', '')) == 'healthy'
+  retries: 30
+  delay: 10
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Wait for mautrix-telegram container to be healthy
+  community.docker.docker_container_info:
+    name: matrix-telegram
+  register: matrix_telegram_container
+  until: >-
+    ((matrix_telegram_container.container | default({})).get('State', {}).get('Health', {}).get('Status', '')) == 'healthy'
+  retries: 30
+  delay: 10
+  when: matrix_telegram_enabled | bool and not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Wait for Matrix to be available
+  ansible.builtin.uri:
+    url: "{{ matrix_main_url }}/_matrix/client/versions"
+    method: GET
+    status_code: 200
+    timeout: 10
+  register: matrix_health
+  until: matrix_health.status | default(0) == 200
+  retries: 30
+  delay: 10
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Check if Matrix admin user exists
+  community.docker.docker_container_exec:
+    container: matrix-db
+    argv:
+      - psql
+      - -U
+      - "{{ matrix_db_user }}"
+      - -d
+      - "{{ matrix_db_name }}"
+      - -qtAc
+      - "SELECT 1 FROM users WHERE name = '@{{ matrix_admin_username | lower }}:{{ matrix_server_name }}'"
+  register: matrix_admin_exists
+  changed_when: false
+  when: matrix_admin_create | bool and not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Create Matrix admin user
+  community.docker.docker_container_exec:
+    container: matrix-synapse
+    argv:
+      - register_new_matrix_user
+      - --exists-ok
+      - -u
+      - "{{ matrix_admin_username | lower }}"
+      - -p
+      - "{{ matrix_admin_password }}"
+      - "{{ '--admin' if matrix_admin_is_admin | bool else '--no-admin' }}"
+      - -c
+      - /data/homeserver.yaml
+      - "http://127.0.0.1:{{ matrix_synapse_port }}"
+  no_log: true
+  when:
+    - matrix_admin_create | bool
+    - not ansible_check_mode
+    - (matrix_admin_exists.stdout | default('') | trim) != '1'
+  tags:
+    - deploy

@@ -1,0 +1,12 @@
+id: doublepuppet
+url: null
+as_token: "{{ matrix_telegram_double_puppet_as_token }}"
+hs_token: "{{ matrix_telegram_double_puppet_hs_token }}"
+sender_localpart: {{ matrix_telegram_double_puppet_sender }}
+rate_limited: false
+namespaces:
+  users:
+    - regex: '^@.*:{{ matrix_server_name | regex_escape }}$'
+      exclusive: false
+  aliases: []
+  rooms: []

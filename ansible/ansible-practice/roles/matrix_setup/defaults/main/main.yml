@@ -1,0 +1,139 @@
+---
+# Default variables for Matrix setup
+
+# Docker image versions
+matrix_synapse_image_tag: "v1.163.0"
+matrix_postgres_image_tag: "18.4"
+matrix_telegram_image_tag: "v0.2611.0"
+matrix_element_image_tag: "v1.12.36"
+
+# Container restart policy (always, on-failure, unless-stopped)
+restart_policy: "unless-stopped"
+
+# Service directory on the remote host
+service_dir: "{{ project_dir }}/matrix"
+
+# Public Matrix domain name (used by Traefik Host() rule)
+matrix_main_domain: "matrix.{{ main_domain }}"
+
+# Canonical public HTTPS URL of the Matrix homeserver
+matrix_main_url: "https://{{ matrix_main_domain }}"
+
+# Matrix server_name used in user IDs (@user:<server_name>)
+matrix_server_name: "{{ matrix_main_domain }}"
+
+# Initial Matrix admin user created if not already present (password in vault.yml)
+matrix_admin_create: true
+matrix_admin_username: "Hossein"
+matrix_admin_is_admin: true
+
+# Internal HTTP listener port for Synapse
+matrix_synapse_port: 8008
+
+# Allow public account registration (keep false in production; use register_new_matrix_user)
+matrix_enable_registration: false
+
+# Allow registration without email/CAPTCHA verification (only applies when registration is enabled)
+matrix_enable_registration_without_verification: false
+
+# Send anonymous usage statistics to matrix.org
+matrix_report_stats: false
+
+# Maximum upload size accepted by Synapse (e.g. 25M, 50M)
+matrix_max_upload_size: "25M"
+
+# Media retention lifetimes (empty string disables expiration for that tier)
+matrix_local_media_lifetime: "90d"
+matrix_remote_media_lifetime: "14d"
+
+# Enable Matrix federation with other homeservers
+matrix_federation_enabled: true
+
+# Serve /.well-known/matrix/server from Synapse for port-443 federation delegation
+matrix_serve_server_wellknown: true
+
+# Suppress Synapse startup warning when using matrix.org as trusted key server
+matrix_suppress_key_server_warning: true
+
+# Log level for Synapse (INFO, WARNING, ERROR, DEBUG)
+matrix_log_level: "INFO"
+
+# PostgreSQL database and user names for Synapse
+matrix_db_name: "synapse"
+matrix_db_user: "synapse"
+
+# Enable the mautrix-telegram Matrix-Telegram bridge
+matrix_telegram_enabled: true
+
+# PostgreSQL database and user names for mautrix-telegram
+matrix_telegram_db_name: "mautrix_telegram"
+matrix_telegram_db_user: "mautrix_telegram"
+
+# Internal appservice HTTP port for mautrix-telegram
+matrix_telegram_port: 29317
+
+# Bridge bot localpart (@<bot_username>:<matrix_server_name>)
+matrix_telegram_bot_username: "telegrambot"
+
+# Display name and avatar for the Telegram bridge bot
+matrix_telegram_bot_displayname: "Telegram bridge bot"
+matrix_telegram_bot_avatar: "mxc://maunium.net/tJCRmUyJDsgRNgqhOgoiHWbX"
+
+# Prefix for bridged Telegram ghost user localparts (@<prefix><id>:<matrix_server_name>)
+matrix_telegram_username_prefix: "telegram_"
+
+# Command prefix for interacting with the Telegram bridge bot in non-management rooms
+matrix_telegram_command_prefix: "!tg"
+
+# Forward typing indicators and read receipts between Matrix and Telegram
+matrix_telegram_ephemeral_events: true
+
+# Enable MSC3202/MSC2409 appservice E2EE (required by Synapse for appservice encryption)
+matrix_telegram_msc3202: true
+
+# Enable End-to-Bridge Encryption (E2EE) in bridged Telegram rooms
+matrix_telegram_encryption_allow: true
+matrix_telegram_encryption_default: true
+
+# Enable automatic appservice double-puppeting for local Matrix users
+matrix_telegram_double_puppet_enabled: true
+
+# Localpart used by the double-puppeting appservice registration
+matrix_telegram_double_puppet_sender: "doublepuppet"
+
+# Matrix user ID granted admin permissions on the Telegram bridge (e.g. @admin:matrix.example.com)
+matrix_telegram_admin_mxid: "@{{ matrix_admin_username | lower }}:{{ matrix_server_name }}"
+
+# Telegram chat sync limits (moderate values to balance completeness and rate limits)
+matrix_telegram_sync_update_limit: 100
+matrix_telegram_sync_create_limit: 50
+matrix_telegram_sync_login_sync_limit: 50
+matrix_telegram_sync_direct_chats: true
+
+# Telegram Takeout sync (fetches full dialog list and catch-up history with fewer flood limits)
+matrix_telegram_takeout_dialog_sync: true
+matrix_telegram_takeout_forward_backfill: true
+matrix_telegram_takeout_backward_backfill: false
+
+# Telegram member list & contact avatar sync
+matrix_telegram_member_max_initial_sync: 200
+matrix_telegram_contact_avatars: true
+
+# Telegram message backfill (moderate limits suited for limited disk space)
+matrix_telegram_backfill_enabled: true
+matrix_telegram_backfill_max_initial_messages: 25
+matrix_telegram_backfill_max_catchup_messages: 100
+matrix_telegram_backfill_unread_hours_threshold: 168
+matrix_telegram_backfill_queue_enabled: false
+
+# Maximum bridged media file size in bytes (20 MiB) to protect disk space
+matrix_telegram_max_download_size: 20971520
+
+# Log level for mautrix-telegram (debug, info, warn, error)
+matrix_telegram_log_level: "info"
+
+# Enable Element Web client container alongside Synapse
+matrix_element_enabled: true
+
+# Public domain name for Element Web (used by Traefik Host() rule)
+matrix_element_domain: "element.{{ main_domain }}"

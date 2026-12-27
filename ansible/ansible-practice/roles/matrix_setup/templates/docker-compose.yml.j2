@@ -1,0 +1,143 @@
+services:
+
+  # PostgreSQL database for Synapse and mautrix-telegram
+  db:
+    image: postgres:${postgres_image_tag}
+    container_name: matrix-db
+    hostname: matrix-db
+    restart: ${restart_policy}
+    environment:
+      POSTGRES_DB: ${matrix_db_name}
+      POSTGRES_USER: ${matrix_db_user}
+      POSTGRES_PASSWORD: ${matrix_db_password}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+{% if matrix_telegram_enabled | bool %}
+      MAUTRIX_TELEGRAM_DB_PASSWORD: ${matrix_telegram_db_password}
+{% endif %}
+    volumes:
+      - db_data:/var/lib/postgresql
+{% if matrix_telegram_enabled | bool %}
+      - ${service_dir}/postgres-init:/docker-entrypoint-initdb.d:ro
+{% endif %}
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${matrix_db_user} -d ${matrix_db_name}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Synapse — Matrix reference homeserver
+  synapse:
+    image: matrixdotorg/synapse:${synapse_image_tag}
+    container_name: matrix-synapse
+    hostname: matrix-synapse
+    restart: ${restart_policy}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SYNAPSE_CONFIG_PATH: /data/homeserver.yaml
+    volumes:
+      - ${service_dir}/synapse:/data
+      - synapse_media:/data/media_store
+{% if matrix_telegram_enabled | bool %}
+      - ${service_dir}/telegram/registration.yaml:/data/telegram-registration.yaml:ro
+{% if matrix_telegram_double_puppet_enabled | bool %}
+      - ${service_dir}/telegram/doublepuppet-registration.yaml:/data/doublepuppet-registration.yaml:ro
+{% endif %}
+{% endif %}
+    networks:
+      - web_net
+      - app_net
+    healthcheck:
+      test: ["CMD", "curl", "-fSs", "http://127.0.0.1:${matrix_synapse_port}/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=web_net"
+      - "traefik.http.routers.http-matrix.rule=Host(`${matrix_main_domain}`)"
+      - "traefik.http.routers.http-matrix.entrypoints=web"
+      - "traefik.http.routers.matrix.rule=Host(`${matrix_main_domain}`)"
+      - "traefik.http.routers.matrix.entrypoints=web-secure"
+      - "traefik.http.routers.matrix.tls=true"
+      - "traefik.http.routers.matrix.tls.certresolver=myproduction"
+      - "traefik.http.routers.matrix.service=matrix"
+      - "traefik.http.services.matrix.loadBalancer.server.port=${matrix_synapse_port}"
+{% if matrix_telegram_enabled | bool %}
+
+  # mautrix-telegram — Matrix-Telegram bridge (bridgev2)
+  mautrix-telegram:
+    image: dock.mau.dev/mautrix/telegram:${telegram_image_tag}
+    container_name: matrix-telegram
+    hostname: mautrix-telegram
+    restart: ${restart_policy}
+    depends_on:
+      db:
+        condition: service_healthy
+      synapse:
+        condition: service_healthy
+    command: ["/usr/bin/mautrix-telegram", "-c", "/data/config.yaml", "--no-update"]
+    volumes:
+      - telegram_data:/data
+      - ${service_dir}/telegram/config.yaml:/data/config.yaml:ro
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:${matrix_telegram_port}/_matrix/mau/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+{% endif %}
+{% if matrix_element_enabled | bool %}
+
+  # Element Web — Matrix web client
+  element:
+    image: vectorim/element-web:${element_image_tag}
+    container_name: matrix-element
+    hostname: matrix-element
+    restart: ${restart_policy}
+    volumes:
+      - ${service_dir}/element/config.json:/app/config.json:ro
+    networks:
+      - web_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=web_net"
+      - "traefik.http.routers.http-element.rule=Host(`${matrix_element_domain}`)"
+      - "traefik.http.routers.http-element.entrypoints=web"
+      - "traefik.http.routers.element.rule=Host(`${matrix_element_domain}`)"
+      - "traefik.http.routers.element.entrypoints=web-secure"
+      - "traefik.http.routers.element.tls=true"
+      - "traefik.http.routers.element.tls.certresolver=myproduction"
+      - "traefik.http.routers.element.service=element"
+      - "traefik.http.services.element.loadBalancer.server.port=80"
+{% endif %}
+
+networks:
+  web_net:
+    name: web_net
+    external: true
+  app_net:
+    name: app_net
+    external: true
+
+volumes:
+  db_data:
+    name: matrix_db_data
+  synapse_media:
+    name: matrix_synapse_media
+{% if matrix_telegram_enabled | bool %}
+  telegram_data:
+    name: matrix_telegram_data
+{% endif %}

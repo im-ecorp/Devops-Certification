@@ -1,0 +1,113 @@
+# mautrix-telegram (bridgev2) configuration
+# Managed by Ansible (matrix_setup role)
+
+network:
+  api_id: {{ matrix_telegram_api_id | int }}
+  api_hash: "{{ matrix_telegram_api_hash }}"
+  device_info:
+    device_model: "mautrix-telegram"
+    system_version: ""
+    app_version: "auto"
+    lang_code: "en"
+    system_lang_code: "en"
+  displayname_template: "{{ '{{' }} if .Deleted {{ '}}' }}Deleted account {{ '{{' }} .UserID {{ '}}' }}{{ '{{' }} else {{ '}}' }}{{ '{{' }} .FullName {{ '}}' }}{{ '{{' }} end {{ '}}' }}"
+  contact_avatars: {{ matrix_telegram_contact_avatars | bool | lower }}
+  member_list:
+    max_initial_sync: {{ matrix_telegram_member_max_initial_sync | int }}
+    sync_broadcast_channels: false
+    skip_deleted: true
+  sync:
+    update_limit: {{ matrix_telegram_sync_update_limit | int }}
+    create_limit: {{ matrix_telegram_sync_create_limit | int }}
+    login_sync_limit: {{ matrix_telegram_sync_login_sync_limit | int }}
+    direct_chats: {{ matrix_telegram_sync_direct_chats | bool | lower }}
+  takeout:
+    dialog_sync: {{ matrix_telegram_takeout_dialog_sync | bool | lower }}
+    forward_backfill: {{ matrix_telegram_takeout_forward_backfill | bool | lower }}
+    backward_backfill: {{ matrix_telegram_takeout_backward_backfill | bool | lower }}
+
+bridge:
+  command_prefix: "{{ matrix_telegram_command_prefix }}"
+  personal_filtering_spaces: true
+  private_chat_portal_meta: true
+  permissions:
+    "*": relay
+    "{{ matrix_server_name }}": user
+    "{{ matrix_telegram_admin_mxid }}": admin
+
+database:
+  type: postgres
+  uri: "postgres://{{ matrix_telegram_db_user }}:{{ matrix_telegram_db_password }}@db:5432/{{ matrix_telegram_db_name }}?sslmode=disable"
+  max_open_conns: 20
+  max_idle_conns: 2
+
+homeserver:
+  address: "http://synapse:{{ matrix_synapse_port }}"
+  domain: "{{ matrix_server_name }}"
+  software: standard
+
+appservice:
+  address: "http://mautrix-telegram:{{ matrix_telegram_port }}"
+  hostname: "0.0.0.0"
+  port: {{ matrix_telegram_port }}
+  id: telegram
+  bot:
+    username: "{{ matrix_telegram_bot_username }}"
+    displayname: "{{ matrix_telegram_bot_displayname }}"
+    avatar: "{{ matrix_telegram_bot_avatar }}"
+  ephemeral_events: {{ matrix_telegram_ephemeral_events | bool | lower }}
+  username_template: "{{ matrix_telegram_username_prefix }}{{ '{{.}}' }}"
+  as_token: "{{ matrix_telegram_as_token }}"
+  hs_token: "{{ matrix_telegram_hs_token }}"
+
+matrix:
+  message_status_events: false
+  delivery_receipts: false
+  message_error_notices: true
+  sync_direct_chat_list: true
+  federate_rooms: true
+  upload_file_threshold: 5242880
+  max_download_size: {{ matrix_telegram_max_download_size | int }}
+
+backfill:
+  enabled: {{ matrix_telegram_backfill_enabled | bool | lower }}
+  max_initial_messages: {{ matrix_telegram_backfill_max_initial_messages | int }}
+  max_catchup_messages: {{ matrix_telegram_backfill_max_catchup_messages | int }}
+  unread_hours_threshold: {{ matrix_telegram_backfill_unread_hours_threshold | int }}
+  queue:
+    enabled: {{ matrix_telegram_backfill_queue_enabled | bool | lower }}
+
+provisioning:
+  shared_secret: disable
+  allow_matrix_auth: true
+
+public_media:
+  enabled: false
+  signing_key: ""
+
+direct_media:
+  enabled: false
+  server_key: ""
+
+encryption:
+  allow: {{ matrix_telegram_encryption_allow | bool | lower }}
+  default: {{ matrix_telegram_encryption_default | bool | lower }}
+  require: false
+  appservice: {{ matrix_telegram_msc3202 | bool | lower }}
+  msc4190: false
+  allow_key_sharing: true
+  pickle_key: "{{ matrix_telegram_pickle_key }}"
+{% if matrix_telegram_double_puppet_enabled | bool %}
+
+double_puppet:
+  servers: {}
+  allow_discovery: false
+  secrets:
+    "{{ matrix_server_name }}": "as_token:{{ matrix_telegram_double_puppet_as_token }}"
+{% endif %}
+
+logging:
+  min_level: {{ matrix_telegram_log_level }}
+  writers:
+    - type: stdout
+      format: pretty-colored

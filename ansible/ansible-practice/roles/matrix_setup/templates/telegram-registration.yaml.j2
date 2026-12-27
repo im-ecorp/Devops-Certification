@@ -1,0 +1,19 @@
+id: telegram
+url: http://mautrix-telegram:{{ matrix_telegram_port }}
+as_token: "{{ matrix_telegram_as_token }}"
+hs_token: "{{ matrix_telegram_hs_token }}"
+sender_localpart: {{ matrix_telegram_bot_username }}
+rate_limited: false
+namespaces:
+  users:
+    - regex: '^@{{ matrix_telegram_username_prefix }}.*:{{ matrix_server_name | regex_escape }}$'
+      exclusive: true
+    - regex: '^@{{ matrix_telegram_bot_username | regex_escape }}:{{ matrix_server_name | regex_escape }}$'
+      exclusive: true
+  aliases: []
+  rooms: []
+de.sorunome.msc2409.push_ephemeral: {{ matrix_telegram_ephemeral_events | bool | lower }}
+receive_ephemeral: {{ matrix_telegram_ephemeral_events | bool | lower }}
+{% if matrix_telegram_msc3202 | bool %}
+org.matrix.msc3202: true
+{% endif %}
