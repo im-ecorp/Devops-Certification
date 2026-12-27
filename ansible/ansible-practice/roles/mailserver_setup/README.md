@@ -45,7 +45,7 @@ See `defaults/main/main.yml` for all configurable variables.
 
 | Variable | Default | Description |
 |---|---|---|
-| `mailserver_image_tag` | `16.0.1` | docker-mailserver image tag |
+| `mailserver_image_tag` | `17.0.0` | docker-mailserver image tag |
 | `mailserver_whoami_image_tag` | `v1.12.0` | Certificate router image tag |
 | `restart_policy` | `always` | Container restart policy |
 | `service_dir` | `{{ project_dir }}/mailserver` | Service directory on the remote host |
@@ -60,7 +60,7 @@ See `defaults/main/main.yml` for all configurable variables.
 | `mailserver_message_size_limit` | `26214400` | Maximum message size in bytes |
 | `mailserver_memory_limit` | `1g` | Container memory limit |
 | `mailserver_webmail_enabled` | `true` | Deploy Roundcube webmail at `https://<mailserver_hostname>/` |
-| `mailserver_webmail_image_tag` | `1.7.4-apache` | Roundcube image tag |
+| `mailserver_webmail_image_tag` | `1.7.7-apache` | Roundcube image tag |
 | `mailserver_webmail_memory_limit` | `256m` | Roundcube memory limit |
 | `mailserver_webmail_subnet` | `10.253.25.0/28` | Private network between webmail and mailserver |
 | `mailserver_webmail_ip` | `10.253.25.10` | Fixed webmail IP inside that subnet |

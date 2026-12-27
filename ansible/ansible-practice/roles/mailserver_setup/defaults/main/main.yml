@@ -5,7 +5,7 @@
 # Rspamd (spam filter, DKIM, DMARC, SPF) + Fail2Ban, IMAP only, no ClamAV.
 
 # Docker image versions
-mailserver_image_tag: "16.0.1"
+mailserver_image_tag: "17.0.0"
 mailserver_whoami_image_tag: "v1.12.0"
 
 # Container restart policy (always, on-failure, unless-stopped)
@@ -51,7 +51,7 @@ mailserver_memory_limit: "1g"
 
 # Roundcube webmail at https://<mailserver_hostname> (false keeps mail apps only)
 mailserver_webmail_enabled: true
-mailserver_webmail_image_tag: "1.7.4-apache"
+mailserver_webmail_image_tag: "1.7.7-apache"
 mailserver_webmail_memory_limit: "256m"
 
 # Private network between webmail and mailserver; the webmail IP is exempt from

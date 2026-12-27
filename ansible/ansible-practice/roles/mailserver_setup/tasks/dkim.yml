@@ -2,10 +2,22 @@
 
 - name: Check for existing DKIM key
   ansible.builtin.stat:
-    path: "{{ service_dir }}/config/rspamd/dkim/rsa-{{ mailserver_dkim_key_size }}-{{ mailserver_dkim_selector }}-{{ mailserver_domain }}.public.dns.txt"
+    path: "{{ service_dir }}/config/rspamd/dkim/{{ mailserver_domain }}-{{ mailserver_dkim_selector }}.public.dns.txt"
   register: mailserver_dkim_record
   tags:
     - deploy
+    - dns
+
+# DMS v16.x wrote keys as rsa-<keysize>-<selector>-<domain>.public.dns.txt; keep
+# recognizing it so upgraded deployments don't regenerate an unused key.
+- name: Check for legacy DKIM key
+  ansible.builtin.stat:
+    path: "{{ service_dir }}/config/rspamd/dkim/rsa-{{ mailserver_dkim_key_size }}-{{ mailserver_dkim_selector }}-{{ mailserver_domain }}.public.dns.txt"
+  register: mailserver_dkim_legacy_record
+  when: not mailserver_dkim_record.stat.exists
+  tags:
+    - deploy
+    - dns
 
 - name: Generate DKIM key
   community.docker.docker_container_exec:
@@ -20,14 +32,21 @@
       - "{{ mailserver_dkim_selector }}"
       - domain
       - "{{ mailserver_domain }}"
-  when: not mailserver_dkim_record.stat.exists
+  when:
+    - not mailserver_dkim_record.stat.exists
+    - not (mailserver_dkim_legacy_record.stat.exists | default(false))
   notify: Restart Mailserver
   tags:
     - deploy
 
 - name: Read DKIM DNS record
   ansible.builtin.slurp:
-    src: "{{ service_dir }}/config/rspamd/dkim/rsa-{{ mailserver_dkim_key_size }}-{{ mailserver_dkim_selector }}-{{ mailserver_domain }}.public.dns.txt"
+    src: >-
+      {{
+        (service_dir ~ '/config/rspamd/dkim/rsa-' ~ mailserver_dkim_key_size ~ '-' ~ mailserver_dkim_selector ~ '-' ~ mailserver_domain ~ '.public.dns.txt')
+        if (not mailserver_dkim_record.stat.exists and (mailserver_dkim_legacy_record.stat.exists | default(false)))
+        else (service_dir ~ '/config/rspamd/dkim/' ~ mailserver_domain ~ '-' ~ mailserver_dkim_selector ~ '.public.dns.txt')
+      }}
   register: mailserver_dkim_record_content
   tags:
     - deploy
