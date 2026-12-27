@@ -25,7 +25,7 @@ Hands-on infrastructure practice with independent **Terraform**, **Nginx**, **Ap
 | **Containers and routing** | Docker Engine, Docker Compose, Portainer, Traefik, Nginx, Apache |
 | **Identity and services** | Authelia, Vaultwarden, GitLab CE, Nexus, AWX, Docmost, docker-mailserver + Roundcube |
 | **Object storage** | MinIO, RustFS, SeaweedFS |
-| **AI tooling** | 9router, OmniRoute, Hermes WebUI and agent update, DeepSeek Harness |
+| **AI tooling** | 9router, Hermes agent update, DeepSeek Harness |
 
 ## Ansible Overview
 
@@ -55,8 +55,6 @@ The checked-in `ecorp` inventory contains remote hosts; it is **not a safe local
 | `docmost.yml` | Docmost wiki with PostgreSQL + Redis |
 | `mailserver.yml` | docker-mailserver with DKIM + Roundcube webmail |
 | `9router.yml` | 9router LLM router (+ Headroom) |
-| `omniroute.yml` | OmniRoute LLM router with Redis |
-| `hermes-web-ui.yml` | Hermes WebUI for the Hermes Agent |
 | `hermes-update.yml` | Update Hermes Agent and restart its gateway |
 | `deepseek.yml` | DeepSeek Harness (`dsh`) web UI |
 
