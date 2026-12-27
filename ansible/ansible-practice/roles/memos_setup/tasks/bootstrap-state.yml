@@ -1,0 +1,53 @@
+---
+
+- name: Validate Memos bootstrap settings
+  ansible.builtin.assert:
+    that:
+      - memos_access_mode == 'INSTANCE_ACCESS_MODE_PRIVATE'
+      - memos_disallow_user_registration | bool
+      - memos_admin_username is match('^[A-Za-z0-9][A-Za-z0-9-]{0,34}[A-Za-z0-9]$')
+      - memos_admin_password | length >= 32
+      - memos_port | int > 0
+      - memos_port | int < 65536
+    fail_msg: "Memos requires private access, disabled registration, valid bootstrap credentials, and a valid port."
+    quiet: true
+  no_log: true
+  tags:
+    - preparing
+    - deploy
+
+- name: Inspect existing Memos container
+  community.docker.docker_container_info:
+    name: memos
+  register: memos_existing
+  when: not ansible_check_mode
+  tags:
+    - preparing
+    - deploy
+
+- name: Check existing Memos administrator
+  ansible.builtin.import_tasks: verify-existing.yml
+  when:
+    - not ansible_check_mode
+    - memos_existing.exists | default(false)
+    - memos_existing.container.State.Running | default(false)
+  tags:
+    - preparing
+    - deploy
+
+- name: Set safe Memos routing state
+  ansible.builtin.set_fact:
+    memos_route_enabled: "{{ memos_existing_admin_verified | default(false) | bool }}"
+  tags:
+    - preparing
+    - deploy
+
+- name: Reject unsafe Memos routing overrides
+  ansible.builtin.assert:
+    that:
+      - (memos_route_enabled | bool) == (memos_existing_admin_verified | default(false) | bool)
+    fail_msg: "Do not override memos_route_enabled; routing requires a verified existing administrator."
+    quiet: true
+  tags:
+    - preparing
+    - deploy

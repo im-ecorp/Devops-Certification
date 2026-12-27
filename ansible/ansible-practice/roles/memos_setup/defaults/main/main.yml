@@ -1,0 +1,29 @@
+---
+# Default variables for Memos setup
+
+# Docker image version for Memos
+memos_image_tag: "26.11.3"
+
+# Container restart policy (always, on-failure, unless-stopped)
+restart_policy: "unless-stopped"
+
+# Service directory on the remote host
+service_dir: "{{ project_dir }}/memos"
+
+# Domain name for Memos (used by Traefik)
+memos_domain: "note.{{ main_domain }}"
+
+# Canonical external URL for Memos
+memos_url: "https://{{ memos_domain }}"
+
+# HTTP port inside the container (not published on the host)
+memos_port: 5230
+
+# Require sign-in for the instance (explicit share links remain accessible)
+memos_access_mode: "INSTANCE_ACCESS_MODE_PRIVATE"
+
+# Disable new user registration after the initial administrator setup
+memos_disallow_user_registration: true
+
+# Public routing stays disabled until the bootstrap tasks verify an administrator
+memos_route_enabled: false

@@ -1,0 +1,158 @@
+---
+
+- name: Read Memos instance profile privately
+  ansible.builtin.uri:
+    url: "http://{{ memos_container.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/instance/profile"
+    method: GET
+    status_code: 200
+    use_proxy: false
+    follow_redirects: none
+    timeout: 10
+  register: memos_profile
+  no_log: true
+
+- name: Validate Memos setup state
+  ansible.builtin.assert:
+    that:
+      - memos_profile.json.needsSetup is defined
+      - memos_profile.json.needsSetup is boolean
+    fail_msg: "Memos did not return an explicit setup state; public routing remains disabled."
+
+- name: Create initial Memos administrator
+  ansible.builtin.uri:
+    url: "http://{{ memos_container.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/users"
+    method: POST
+    body_format: json
+    body:
+      username: "{{ memos_admin_username }}"
+      password: "{{ memos_admin_password }}"
+      role: ADMIN
+      state: NORMAL
+    status_code: 200
+    use_proxy: false
+    follow_redirects: none
+    timeout: 15
+  register: memos_admin_created
+  changed_when: true
+  no_log: true
+  when: memos_profile.json.needsSetup
+
+- name: Verify initial Memos administrator login
+  ansible.builtin.uri:
+    url: "http://{{ memos_container.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/auth/signin"
+    method: POST
+    body_format: json
+    body:
+      passwordCredentials:
+        username: "{{ memos_admin_username }}"
+        password: "{{ memos_admin_password }}"
+    status_code: 200
+    use_proxy: false
+    follow_redirects: none
+    timeout: 15
+  register: memos_admin_login
+  no_log: true
+  when: memos_profile.json.needsSetup
+
+- name: Validate initial Memos administrator login
+  ansible.builtin.assert:
+    that:
+      - memos_admin_login.json.user.username == memos_admin_username
+      - memos_admin_login.json.user.role == 'ADMIN'
+      - memos_admin_login.json.user.state == 'NORMAL'
+      - memos_admin_login.json.accessToken | length > 0
+    quiet: true
+  no_log: true
+  when: memos_profile.json.needsSetup
+
+- name: Read final Memos administrator state
+  ansible.builtin.uri:
+    url: "http://{{ memos_container.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/instance/profile"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ memos_admin_login.json.accessToken }}"
+    status_code: 200
+    use_proxy: false
+    follow_redirects: none
+    timeout: 10
+  register: memos_final_profile
+  no_log: true
+  when: memos_profile.json.needsSetup
+
+- name: Revoke bootstrap login session
+  ansible.builtin.uri:
+    url: "http://{{ memos_container.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/auth/signout"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ memos_admin_login.json.accessToken }}"
+      Cookie: "{{ memos_admin_login.cookies_string }}"
+    status_code: 200
+    use_proxy: false
+    follow_redirects: none
+    timeout: 10
+  no_log: true
+  when: memos_profile.json.needsSetup
+
+- name: Read final Memos instance profile
+  ansible.builtin.uri:
+    url: "http://{{ memos_container.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/instance/profile"
+    method: GET
+    status_code: 200
+    use_proxy: false
+    follow_redirects: none
+    timeout: 10
+  register: memos_existing_final_profile
+  no_log: true
+  when: not memos_profile.json.needsSetup
+
+- name: Check active Memos administrators in database
+  ansible.builtin.import_tasks: check-db-admin.yml
+  when: not memos_profile.json.needsSetup
+
+- name: Select final Memos profile response
+  ansible.builtin.set_fact:
+    memos_verified_profile: >-
+      {{ memos_final_profile.json
+         if memos_profile.json.needsSetup
+         else memos_existing_final_profile.json }}
+  no_log: true
+
+- name: Verify Memos has an administrator
+  ansible.builtin.assert:
+    that:
+      - memos_verified_profile.needsSetup is defined
+      - memos_verified_profile.needsSetup == false
+      - memos_verified_profile.accessMode == 'INSTANCE_ACCESS_MODE_PRIVATE'
+      - >-
+        ((memos_verified_profile.admin | default({})).get('role', '') == 'ADMIN' and
+         (memos_verified_profile.admin | default({})).get('state', '') == 'NORMAL')
+        if memos_profile.json.needsSetup
+        else ((memos_db_admin_count | default(0) | int) >= 1)
+    fail_msg: "No active Memos administrator was verified; public routing remains disabled."
+    quiet: true
+  no_log: true
+
+- name: Enable Memos public routing
+  ansible.builtin.set_fact:
+    memos_route_enabled: true
+
+- name: Template verified Memos routing state
+  ansible.builtin.template:
+    src: .env.j2
+    dest: "{{ service_dir }}/.env"
+    mode: "0600"
+  register: memos_routing
+
+- name: Apply verified Memos public routing
+  community.docker.docker_compose_v2:
+    project_src: "{{ service_dir }}"
+  when: memos_routing.changed
+
+- name: Verify final Memos container health
+  community.docker.docker_container_info:
+    name: memos
+  register: memos_final_container
+  until: >-
+    (memos_final_container.container | default({}, true)).get('State', {}).get('Health', {}).get('Status', '') == 'healthy'
+  retries: 30
+  delay: 5

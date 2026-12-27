@@ -1,2 +1,4 @@
 .claude
 .githooks
+__pycache__/
+*.pyc

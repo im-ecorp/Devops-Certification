@@ -1,0 +1,7 @@
+---
+
+- name: Setup Memos Service | Installation
+  ansible.builtin.import_tasks: installation.yml
+  tags:
+    - install_memos
+    - setup_memos

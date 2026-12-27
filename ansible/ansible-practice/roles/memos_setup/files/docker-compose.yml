@@ -1,0 +1,47 @@
+services:
+
+  # Memos — self-hosted notes with persistent SQLite storage
+  memos:
+    image: neosmemo/memos:${image_tag}
+    container_name: memos
+    hostname: memos
+    restart: ${restart_policy}
+    environment:
+      MEMOS_PORT: ${MEMOS_PORT}
+      MEMOS_INSTANCE_URL: ${MEMOS_INSTANCE_URL}
+      MEMOS_DRIVER: ${MEMOS_DRIVER}
+      MEMOS_DATA: ${MEMOS_DATA}
+    volumes:
+      - memos_data:/var/opt/memos
+      - ./config:/etc/memos/config:ro
+    networks:
+      - web_net
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:${MEMOS_PORT}/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    labels:
+      - "traefik.enable=${memos_route_enabled}"
+      - "traefik.docker.network=web_net"
+      - "traefik.http.routers.http-memos.rule=Host(`${memos_domain}`)"
+      - "traefik.http.routers.http-memos.entrypoints=web"
+      - "traefik.http.routers.memos.rule=Host(`${memos_domain}`)"
+      - "traefik.http.routers.memos.entrypoints=web-secure"
+      - "traefik.http.routers.memos.tls=true"
+      - "traefik.http.routers.memos.tls.certresolver=myproduction"
+      - "traefik.http.routers.memos.service=memos"
+      - "traefik.http.services.memos.loadBalancer.server.port=${MEMOS_PORT}"
+
+networks:
+  web_net:
+    name: web_net
+    external: true
+  app_net:
+    name: app_net
+    external: true
+
+volumes:
+  memos_data:
+    name: memos_data

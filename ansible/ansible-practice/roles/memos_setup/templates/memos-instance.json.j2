@@ -1,0 +1,30 @@
+{
+  "instanceSettings": [
+    {
+      "name": "instance/settings/ACCESS",
+      "accessSetting": {
+        "accessMode": "{{ memos_access_mode }}"
+      }
+    },
+    {
+      "name": "instance/settings/GENERAL",
+      "generalSetting": {
+        "disallowUserRegistration": {{ memos_disallow_user_registration | lower }},
+        "disallowPasswordAuth": false
+      }
+    }
+  ],
+  "lifecycle": [
+    {
+      "resource": "instance/settings/GENERAL",
+      "ignoreChanges": [
+        "generalSetting.customProfile",
+        "generalSetting.disallowChangeUsername",
+        "generalSetting.disallowChangeNickname",
+        "generalSetting.weekStartDayOffset",
+        "generalSetting.additionalStyle",
+        "generalSetting.additionalScript"
+      ]
+    }
+  ]
+}

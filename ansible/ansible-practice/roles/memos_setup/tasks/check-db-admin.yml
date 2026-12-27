@@ -1,0 +1,37 @@
+---
+
+- name: Inspect Memos data volume for administrator check
+  community.docker.docker_volume_info:
+    name: memos_data
+  register: memos_data_volume
+
+- name: Count active Memos administrators in database
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import pathlib, sqlite3, sys
+        db = pathlib.Path(sys.argv[1]) / "memos_prod.db"
+        if not db.is_file():
+            print(0)
+            sys.exit(0)
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            row = con.execute(
+                "SELECT COUNT(*) FROM user WHERE role = 'ADMIN' AND row_status = 'NORMAL'"
+            ).fetchone()
+            print(int(row[0]) if row else 0)
+        finally:
+            con.close()
+      - "{{ memos_data_volume.volume.Mountpoint }}"
+  register: memos_db_admin_cmd
+  changed_when: false
+  no_log: true
+  when:
+    - memos_data_volume is not skipped
+    - (memos_data_volume.volume | default({})).get('Mountpoint', '') | length > 0
+
+- name: Set active Memos administrator count
+  ansible.builtin.set_fact:
+    memos_db_admin_count: "{{ memos_db_admin_cmd.stdout | default('0') | trim | int }}"

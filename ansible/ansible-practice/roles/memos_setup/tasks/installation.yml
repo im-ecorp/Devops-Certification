@@ -1,0 +1,130 @@
+---
+
+- name: Inspect Memos bootstrap state
+  ansible.builtin.import_tasks: bootstrap-state.yml
+  tags:
+    - preparing
+    - deploy
+
+- name: Create Docker networks
+  community.docker.docker_network:
+    name: "{{ item }}"
+    driver_options:
+      com.docker.network.bridge.name: "{{ item }}"
+    state: present
+  loop:
+    - web_net
+    - app_net
+  tags:
+    - preparing
+    - docker
+
+- name: Create service directory
+  ansible.builtin.file:
+    path: "{{ service_dir }}"
+    state: directory
+    mode: "0755"
+  tags:
+    - preparing
+
+- name: Copy Docker Compose file
+  ansible.builtin.copy:
+    src: docker-compose.yml
+    dest: "{{ service_dir }}/docker-compose.yml"
+    mode: "0644"
+  notify: Restart Memos
+  tags:
+    - preparing
+
+- name: Template environment file
+  ansible.builtin.template:
+    src: .env.j2
+    dest: "{{ service_dir }}/.env"
+    mode: "0600"
+  notify: Restart Memos
+  tags:
+    - preparing
+
+- name: Create Memos configuration directory
+  ansible.builtin.file:
+    path: "{{ service_dir }}/config"
+    state: directory
+    mode: "0755"
+  tags:
+    - preparing
+
+- name: Remove legacy Memos secrets files
+  ansible.builtin.file:
+    path: "{{ service_dir }}/config/{{ item }}"
+    state: absent
+  loop:
+    - memos-instance-setting-general.json
+    - memos-instance-setting-access.json
+  notify: Restart Memos
+  tags:
+    - preparing
+
+- name: Template Memos declarative configuration
+  ansible.builtin.template:
+    src: memos-instance.json.j2
+    dest: "{{ service_dir }}/config/memos-instance.json"
+    mode: "0644"
+  notify: Restart Memos
+  tags:
+    - preparing
+
+- name: Pull Docker images
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ service_dir }}"
+  register: compose_pull
+  when: not ansible_check_mode
+  tags:
+    - pull
+
+- name: Deploy Docker Compose stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ service_dir }}"
+  register: compose_deploy
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Apply pending Memos restarts before health checks
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - deploy
+
+- name: Wait for Memos container to be healthy
+  community.docker.docker_container_info:
+    name: memos
+  register: memos_container
+  until: >-
+    (memos_container.container | default({}, true)).get('State', {}).get('Health', {}).get('Status', '') == 'healthy'
+  retries: 30
+  delay: 5
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Setup Memos administrator before public routing
+  ansible.builtin.import_tasks: bootstrap.yml
+  when: not ansible_check_mode
+  tags:
+    - deploy
+
+- name: Wait for Memos to be available
+  ansible.builtin.uri:
+    url: "{{ memos_url }}/healthz"
+    method: GET
+    status_code: 200
+    return_content: true
+    timeout: 10
+  register: memos_health
+  until: >-
+    (memos_health.status | default(0)) == 200 and
+    (memos_health.content | default('')) == 'Service ready.'
+  retries: 30
+  delay: 10
+  when: not ansible_check_mode
+  tags:
+    - deploy

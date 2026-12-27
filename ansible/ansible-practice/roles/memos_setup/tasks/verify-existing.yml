@@ -1,0 +1,53 @@
+---
+
+- name: Read existing Memos instance profile privately
+  ansible.builtin.uri:
+    url: "http://{{ memos_existing.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/instance/profile"
+    method: GET
+    status_code:
+      - 200
+      - 404
+    use_proxy: false
+    follow_redirects: none
+    timeout: 10
+  register: memos_existing_profile
+  no_log: true
+
+- name: Read legacy Memos instance profile privately during upgrade
+  ansible.builtin.uri:
+    url: "http://{{ memos_existing.container.NetworkSettings.Networks.web_net.IPAddress }}:{{ memos_port }}/api/v1/instance/profile"
+    method: GET
+    status_code: 200
+    use_proxy: false
+    follow_redirects: none
+    timeout: 10
+  register: memos_existing_legacy_profile
+  no_log: true
+  when: memos_existing_profile.status == 404
+
+- name: Select active existing Memos profile response
+  ansible.builtin.set_fact:
+    memos_existing_profile_data: >-
+      {{ memos_existing_legacy_profile.json
+         if (memos_existing_profile.status == 404)
+         else memos_existing_profile.json }}
+  no_log: true
+
+- name: Check existing Memos administrators in database
+  ansible.builtin.import_tasks: check-db-admin.yml
+  when:
+    - memos_existing_profile_data.needsSetup is defined
+    - memos_existing_profile_data.needsSetup == false
+    - memos_existing_profile_data.admin is not defined
+
+- name: Preserve routing only for an initialized Memos instance
+  ansible.builtin.set_fact:
+    memos_existing_admin_verified: >-
+      {{ memos_existing_profile_data.needsSetup is defined and
+         memos_existing_profile_data.needsSetup == false and
+         (
+           ((memos_existing_profile_data.admin | default({})).get('role', '') == 'ADMIN' and
+            (memos_existing_profile_data.admin | default({})).get('state', '') == 'NORMAL')
+           if (memos_existing_profile_data.admin is defined)
+           else ((memos_db_admin_count | default(0) | int) >= 1)
+         ) }}
